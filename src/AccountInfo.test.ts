@@ -1,6 +1,7 @@
 import {
   AccountAddress,
   AnyPublicKey,
+  AnyPublicKeyVariant,
   Deserializer,
   Ed25519PrivateKey,
   Ed25519PublicKey,
@@ -9,12 +10,17 @@ import {
   Serializer,
   SigningScheme
 } from '@aptos-labs/ts-sdk'
+import { SlhDsaSha2128sPublicKey } from '@aptos-labs/ts-sdk/slh-dsa-sha2-128s'
 import { describe, expect, it } from 'vitest'
 
 import { AccountInfo } from './AccountInfo.js'
 
 function ed25519PublicKey(): Ed25519PublicKey {
   return Ed25519PrivateKey.generate().publicKey()
+}
+
+function slhDsaPublicKey(fill = 0xab): SlhDsaSha2128sPublicKey {
+  return new SlhDsaSha2128sPublicKey(new Uint8Array(SlhDsaSha2128sPublicKey.LENGTH).fill(fill))
 }
 
 function roundTrip(info: AccountInfo): AccountInfo {
@@ -68,6 +74,11 @@ describe('AccountInfo BCS wire format', () => {
   it('throws on serialize when given an unsupported public key', () => {
     const fakePublicKey = { serialize() {} } as unknown as Ed25519PublicKey
     const info = new AccountInfo({ address: ADDRESS, publicKey: fakePublicKey })
+    expect(() => info.serialize(new Serializer())).toThrow(/Unsupported public key/)
+  })
+
+  it('throws on serialize when given a bare SlhDsaSha2128sPublicKey instead of AnyPublicKey', () => {
+    const info = new AccountInfo({ address: ADDRESS, publicKey: slhDsaPublicKey() })
     expect(() => info.serialize(new Serializer())).toThrow(/Unsupported public key/)
   })
 
@@ -132,6 +143,54 @@ describe('AccountInfo round-trip', () => {
     })
     const original = new AccountInfo({ address: ADDRESS, publicKey })
     expect(roundTrip(original).publicKey).toBeInstanceOf(MultiKey)
+  })
+
+  it('round-trips an SLH-DSA-SHA2-128s AnyPublicKey through the SingleKey variant', () => {
+    const slhKey = slhDsaPublicKey()
+    const anyKey = new AnyPublicKey(slhKey)
+    const original = new AccountInfo({
+      address: anyKey.authKey().derivedAddress(),
+      publicKey: anyKey
+    })
+    expect(variantByteOf(original)).toBe(SigningScheme.SingleKey)
+
+    const decoded = roundTrip(original)
+    expect(decoded.address.equals(original.address)).toBe(true)
+    expect(decoded.publicKey).toBeInstanceOf(AnyPublicKey)
+    const decodedAny = decoded.publicKey as AnyPublicKey
+    expect(decodedAny.variant).toBe(AnyPublicKeyVariant.SlhDsaSha2_128s)
+    expect(decodedAny.publicKey).toBeInstanceOf(SlhDsaSha2128sPublicKey)
+    expect((decodedAny.publicKey as SlhDsaSha2128sPublicKey).toUint8Array()).toEqual(
+      slhKey.toUint8Array()
+    )
+  })
+
+  it('round-trips a mixed Ed25519 + SLH-DSA-SHA2-128s MultiKey', () => {
+    const edKey = ed25519PublicKey()
+    const slhKey = slhDsaPublicKey(0xcd)
+    const publicKey = new MultiKey({
+      publicKeys: [new AnyPublicKey(edKey), new AnyPublicKey(slhKey)],
+      signaturesRequired: 2
+    })
+    const original = new AccountInfo({
+      address: publicKey.authKey().derivedAddress(),
+      publicKey
+    })
+    expect(variantByteOf(original)).toBe(SigningScheme.MultiKey)
+
+    const decoded = roundTrip(original)
+    expect(decoded.address.equals(original.address)).toBe(true)
+    expect(decoded.publicKey).toBeInstanceOf(MultiKey)
+    const decodedMulti = decoded.publicKey as MultiKey
+    expect(decodedMulti.signaturesRequired).toBe(2)
+    expect(decodedMulti.publicKeys).toHaveLength(2)
+    expect(decodedMulti.publicKeys[0]?.variant).toBe(AnyPublicKeyVariant.Ed25519)
+    const decodedSlhAny = decodedMulti.publicKeys[1]
+    expect(decodedSlhAny?.variant).toBe(AnyPublicKeyVariant.SlhDsaSha2_128s)
+    expect(decodedSlhAny?.publicKey).toBeInstanceOf(SlhDsaSha2128sPublicKey)
+    expect(
+      (decodedSlhAny?.publicKey as SlhDsaSha2128sPublicKey | undefined)?.toUint8Array()
+    ).toEqual(slhKey.toUint8Array())
   })
 })
 
