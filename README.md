@@ -24,7 +24,7 @@ pnpm add @aptos-labs/wallet-standard
 
 This package requires the following peer dependencies:
 
-- [`@aptos-labs/ts-sdk`](https://github.com/aptos-labs/aptos-ts-sdk) `^8.0.0`
+- [`@aptos-labs/ts-sdk`](https://github.com/aptos-labs/aptos-ts-sdk) `^8.0.2`
 - [`@wallet-standard/core`](https://github.com/wallet-standard/wallet-standard) `^1.0.3`
 
 ## For Dapp Developers
