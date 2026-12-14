@@ -4,10 +4,15 @@ All notable changes to the aptos-wallet-standard tool will be captured in this f
 
 # Unreleased
 
-- Require `@aptos-labs/ts-sdk` `^8.0.2` as a peer dependency (dropping `<8.0.0` support), update `devDependencies` and `example/basic` to `^8.0.2`, and add SLH-DSA-SHA2-128s `AccountInfo` round-trip tests.
+- No changes yet.
+
+# 3.0.0 (2026-12-14)
+
+- [breaking] Require `@aptos-labs/ts-sdk` `^8.0.2` as a peer dependency (dropping `<8.0.0` support), update `devDependencies`, `example/basic`, and `README.md` to `^8.0.2`, and add SLH-DSA-SHA2-128s `AccountInfo` BCS wire-format and round-trip tests.
 - Update `vitest` and `@vitest/coverage-v8` to 5.1.1 and refresh the lockfile (including transitive `vite` 8.3.8 and `@wallet-standard/core` 1.1.2) to clear all `pnpm audit` advisories in the previous `vite` 8.0.13.
-- Update `@biomejs/biome` to 2.6.8 (schema migrated; Markdown/YAML formatting disabled in `biome.json` to preserve the previous formatting scope now that Biome 2.6 formats those file types) and `pnpm` to 12.23.0, and refresh the lockfile.
-- Update GitHub Actions to `actions/checkout` v7, `actions/setup-node` v7, `codecov/codecov-action` v7, and `pnpm/action-setup` v6.1.1; update the pinned npm in the publish workflow to 12.2.3.
+- Update `@biomejs/biome` to 2.6.8 (schema migrated; Markdown/YAML formatting disabled in `biome.json` to preserve the previous formatting scope now that Biome 2.6 formats those file types) and `pnpm` to 12.23.0 (with `pmOnFail: ignore` and `minimumReleaseAgeExclude` for `@aptos-labs/*` in `pnpm-workspace.yaml`), and refresh the lockfile.
+- Harden GitHub Actions workflows: SHA-pin `actions/checkout` v7, `actions/setup-node` v7, `codecov/codecov-action` v7, and `pnpm/action-setup` v6.1.1 with explicit least-privilege permissions and `persist-credentials: false`.
+- Harden `.github/workflows/publish.yml` with Safe Chain supply-chain checks, main-ancestry/tag/registry validation, an `npm-publish` environment gate, `workflow_dispatch` support, and OIDC trusted staged publishing via `pnpm stage publish` (replacing the pinned `npm` publish step).
 
 # 2.0.1 (2026-10-16)
 
