@@ -7,6 +7,7 @@ import {
   Ed25519PublicKey,
   MultiEd25519PublicKey,
   MultiKey,
+  type PublicKey,
   Serializer,
   SigningScheme
 } from '@aptos-labs/ts-sdk'
@@ -38,6 +39,39 @@ function variantByteOf(info: AccountInfo): number {
 }
 
 const ADDRESS = AccountAddress.from('0x1')
+
+/**
+ * Simulate an object built by a different copy of `@aptos-labs/ts-sdk` (e.g. one
+ * bundled in a browser-extension wallet): same fields and methods, but a
+ * prototype chain that doesn't include this copy's classes, so `instanceof` fails.
+ */
+const foreignProtos = new Map<object, object>()
+function foreignProto(proto: object | null): object | null {
+  if (proto === null || proto === Object.prototype) return proto
+  const cached = foreignProtos.get(proto)
+  if (cached) return cached
+  const copy = Object.create(foreignProto(Object.getPrototypeOf(proto)))
+  for (const key of Reflect.ownKeys(proto)) {
+    if (key === 'constructor') continue
+    Object.defineProperty(
+      copy,
+      key,
+      Object.getOwnPropertyDescriptor(proto, key) as PropertyDescriptor
+    )
+  }
+  foreignProtos.set(proto, copy)
+  return copy
+}
+function foreign<T>(value: T): T {
+  if (typeof value !== 'object' || value === null) return value
+  if (ArrayBuffer.isView(value)) return value
+  if (Array.isArray(value)) return value.map(foreign) as T
+  const copy = Object.create(foreignProto(Object.getPrototypeOf(value)))
+  for (const key of Reflect.ownKeys(value)) {
+    copy[key] = foreign((value as Record<PropertyKey, unknown>)[key])
+  }
+  return copy
+}
 
 describe('AccountInfo BCS wire format', () => {
   it('tags Ed25519PublicKey with SigningScheme.Ed25519', () => {
@@ -204,5 +238,54 @@ describe('AccountInfo constructor', () => {
   it('accepts an AccountAddress instance directly', () => {
     const info = new AccountInfo({ address: AccountAddress.ONE, publicKey: ed25519PublicKey() })
     expect(info.address.equals(AccountAddress.ONE)).toBe(true)
+  })
+})
+
+describe('AccountInfo with public keys from another ts-sdk copy', () => {
+  const cases: [string, () => PublicKey, SigningScheme][] = [
+    ['Ed25519PublicKey', () => ed25519PublicKey(), SigningScheme.Ed25519],
+    [
+      'MultiEd25519PublicKey',
+      () =>
+        new MultiEd25519PublicKey({
+          publicKeys: [ed25519PublicKey(), ed25519PublicKey()],
+          threshold: 1
+        }),
+      SigningScheme.MultiEd25519
+    ],
+    ['AnyPublicKey', () => new AnyPublicKey(ed25519PublicKey()), SigningScheme.SingleKey],
+    ['SLH-DSA AnyPublicKey', () => new AnyPublicKey(slhDsaPublicKey()), SigningScheme.SingleKey],
+    [
+      'MultiKey',
+      () =>
+        new MultiKey({
+          publicKeys: [new AnyPublicKey(ed25519PublicKey()), new AnyPublicKey(slhDsaPublicKey())],
+          signaturesRequired: 1
+        }),
+      SigningScheme.MultiKey
+    ]
+  ]
+
+  it.each(cases)('serializes a foreign %s like a local one', (_name, makeKey, scheme) => {
+    const publicKey = makeKey()
+    const foreignKey = foreign(publicKey)
+    expect(foreignKey).not.toBeInstanceOf(publicKey.constructor)
+
+    const local = new AccountInfo({ address: ADDRESS, publicKey })
+    const fromWallet = new AccountInfo({ address: ADDRESS, publicKey: foreignKey })
+
+    expect(variantByteOf(fromWallet)).toBe(scheme)
+    expect(fromWallet.bcsToBytes()).toEqual(local.bcsToBytes())
+    expect(roundTrip(fromWallet).publicKey).toBeInstanceOf(publicKey.constructor)
+  })
+
+  it('throws on serialize when the public key is not an object', () => {
+    const info = new AccountInfo({ address: ADDRESS, publicKey: null as unknown as PublicKey })
+    expect(() => info.serialize(new Serializer())).toThrow(/Unsupported public key/)
+  })
+
+  it('still rejects a foreign bare SlhDsaSha2128sPublicKey', () => {
+    const info = new AccountInfo({ address: ADDRESS, publicKey: foreign(slhDsaPublicKey()) })
+    expect(() => info.serialize(new Serializer())).toThrow(/Unsupported public key/)
   })
 })

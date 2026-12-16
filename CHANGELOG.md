@@ -4,7 +4,7 @@ All notable changes to the aptos-wallet-standard tool will be captured in this f
 
 # Unreleased
 
-- No changes yet.
+- Fix `AccountInfo.serialize` throwing "Unsupported public key" for public keys created by a different copy of `@aptos-labs/ts-sdk` (e.g. one bundled in a wallet extension): fall back to ts-sdk's structural `isInstance` checks when `instanceof` fails.
 
 # 3.0.0 (2026-12-14)
 
