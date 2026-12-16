@@ -279,6 +279,11 @@ describe('AccountInfo with public keys from another ts-sdk copy', () => {
     expect(roundTrip(fromWallet).publicKey).toBeInstanceOf(publicKey.constructor)
   })
 
+  it('throws on serialize when the public key is not an object', () => {
+    const info = new AccountInfo({ address: ADDRESS, publicKey: null as unknown as PublicKey })
+    expect(() => info.serialize(new Serializer())).toThrow(/Unsupported public key/)
+  })
+
   it('still rejects a foreign bare SlhDsaSha2128sPublicKey', () => {
     const info = new AccountInfo({ address: ADDRESS, publicKey: foreign(slhDsaPublicKey()) })
     expect(() => info.serialize(new Serializer())).toThrow(/Unsupported public key/)
