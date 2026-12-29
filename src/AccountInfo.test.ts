@@ -11,6 +11,7 @@ import {
   Serializer,
   SigningScheme
 } from '@aptos-labs/ts-sdk'
+import { MlDsa44PublicKey } from '@aptos-labs/ts-sdk/ml-dsa-44'
 import { SlhDsaSha2128sPublicKey } from '@aptos-labs/ts-sdk/slh-dsa-sha2-128s'
 import { describe, expect, it } from 'vitest'
 
@@ -18,6 +19,10 @@ import { AccountInfo } from './AccountInfo.js'
 
 function ed25519PublicKey(): Ed25519PublicKey {
   return Ed25519PrivateKey.generate().publicKey()
+}
+
+function mlDsa44PublicKey(fill = 0xab): MlDsa44PublicKey {
+  return new MlDsa44PublicKey(new Uint8Array(MlDsa44PublicKey.LENGTH).fill(fill))
 }
 
 function slhDsaPublicKey(fill = 0xab): SlhDsaSha2128sPublicKey {
@@ -113,6 +118,11 @@ describe('AccountInfo BCS wire format', () => {
 
   it('throws on serialize when given a bare SlhDsaSha2128sPublicKey instead of AnyPublicKey', () => {
     const info = new AccountInfo({ address: ADDRESS, publicKey: slhDsaPublicKey() })
+    expect(() => info.serialize(new Serializer())).toThrow(/Unsupported public key/)
+  })
+
+  it('throws on serialize when given a bare MlDsa44PublicKey instead of AnyPublicKey', () => {
+    const info = new AccountInfo({ address: ADDRESS, publicKey: mlDsa44PublicKey() })
     expect(() => info.serialize(new Serializer())).toThrow(/Unsupported public key/)
   })
 
@@ -226,6 +236,54 @@ describe('AccountInfo round-trip', () => {
       (decodedSlhAny?.publicKey as SlhDsaSha2128sPublicKey | undefined)?.toUint8Array()
     ).toEqual(slhKey.toUint8Array())
   })
+
+  it('round-trips an ML-DSA-44 AnyPublicKey through the SingleKey variant', () => {
+    const mlDsaKey = mlDsa44PublicKey()
+    const anyKey = new AnyPublicKey(mlDsaKey)
+    const original = new AccountInfo({
+      address: anyKey.authKey().derivedAddress(),
+      publicKey: anyKey
+    })
+    expect(variantByteOf(original)).toBe(SigningScheme.SingleKey)
+
+    const decoded = roundTrip(original)
+    expect(decoded.address.equals(original.address)).toBe(true)
+    expect(decoded.publicKey).toBeInstanceOf(AnyPublicKey)
+    const decodedAny = decoded.publicKey as AnyPublicKey
+    expect(decodedAny.variant).toBe(AnyPublicKeyVariant.MlDsa44)
+    expect(decodedAny.publicKey).toBeInstanceOf(MlDsa44PublicKey)
+    expect((decodedAny.publicKey as MlDsa44PublicKey).toUint8Array()).toEqual(
+      mlDsaKey.toUint8Array()
+    )
+  })
+
+  it('round-trips a mixed Ed25519 + ML-DSA-44 MultiKey', () => {
+    const edKey = ed25519PublicKey()
+    const mlDsaKey = mlDsa44PublicKey(0xcd)
+    const publicKey = new MultiKey({
+      publicKeys: [new AnyPublicKey(edKey), new AnyPublicKey(mlDsaKey)],
+      signaturesRequired: 2
+    })
+    const original = new AccountInfo({
+      address: publicKey.authKey().derivedAddress(),
+      publicKey
+    })
+    expect(variantByteOf(original)).toBe(SigningScheme.MultiKey)
+
+    const decoded = roundTrip(original)
+    expect(decoded.address.equals(original.address)).toBe(true)
+    expect(decoded.publicKey).toBeInstanceOf(MultiKey)
+    const decodedMulti = decoded.publicKey as MultiKey
+    expect(decodedMulti.signaturesRequired).toBe(2)
+    expect(decodedMulti.publicKeys).toHaveLength(2)
+    expect(decodedMulti.publicKeys[0]?.variant).toBe(AnyPublicKeyVariant.Ed25519)
+    const decodedMlDsaAny = decodedMulti.publicKeys[1]
+    expect(decodedMlDsaAny?.variant).toBe(AnyPublicKeyVariant.MlDsa44)
+    expect(decodedMlDsaAny?.publicKey).toBeInstanceOf(MlDsa44PublicKey)
+    expect((decodedMlDsaAny?.publicKey as MlDsa44PublicKey | undefined)?.toUint8Array()).toEqual(
+      mlDsaKey.toUint8Array()
+    )
+  })
 })
 
 describe('AccountInfo constructor', () => {
@@ -255,11 +313,21 @@ describe('AccountInfo with public keys from another ts-sdk copy', () => {
     ],
     ['AnyPublicKey', () => new AnyPublicKey(ed25519PublicKey()), SigningScheme.SingleKey],
     ['SLH-DSA AnyPublicKey', () => new AnyPublicKey(slhDsaPublicKey()), SigningScheme.SingleKey],
+    ['ML-DSA-44 AnyPublicKey', () => new AnyPublicKey(mlDsa44PublicKey()), SigningScheme.SingleKey],
     [
       'MultiKey',
       () =>
         new MultiKey({
           publicKeys: [new AnyPublicKey(ed25519PublicKey()), new AnyPublicKey(slhDsaPublicKey())],
+          signaturesRequired: 1
+        }),
+      SigningScheme.MultiKey
+    ],
+    [
+      'ML-DSA-44 MultiKey',
+      () =>
+        new MultiKey({
+          publicKeys: [new AnyPublicKey(ed25519PublicKey()), new AnyPublicKey(mlDsa44PublicKey())],
           signaturesRequired: 1
         }),
       SigningScheme.MultiKey
@@ -286,6 +354,11 @@ describe('AccountInfo with public keys from another ts-sdk copy', () => {
 
   it('still rejects a foreign bare SlhDsaSha2128sPublicKey', () => {
     const info = new AccountInfo({ address: ADDRESS, publicKey: foreign(slhDsaPublicKey()) })
+    expect(() => info.serialize(new Serializer())).toThrow(/Unsupported public key/)
+  })
+
+  it('still rejects a foreign bare MlDsa44PublicKey', () => {
+    const info = new AccountInfo({ address: ADDRESS, publicKey: foreign(mlDsa44PublicKey()) })
     expect(() => info.serialize(new Serializer())).toThrow(/Unsupported public key/)
   })
 })
